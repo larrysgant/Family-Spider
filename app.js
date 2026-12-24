@@ -7,7 +7,7 @@
   const SUIT = { S: '\u2660', H: '\u2665' };
   const $ = (id) => document.getElementById(id);
   const board = $('board'), stockBtn = $('stock'), undoBtn = $('undoBtn'), hintBtn = $('hintBtn');
-  const newDlg = $('newDlg'), winDlg = $('winDlg'), toastEl = $('toast');
+  const newDlg = $('newDlg'), winDlg = $('winDlg'), stuckDlg = $('stuckDlg'), toastEl = $('toast');
 
   const els = new Map(); // card id -> element
   const pos = new Map(); // card id -> [x, y]
@@ -242,9 +242,9 @@
   function after(ev) {
     render();
     persist();
-    if (ev.won) { setTimeout(showWin, 700); return; }
+    if (ev.won) { setTimeout(celebrate, 500); return; }
     if (ev.runs && ev.runs.length) toast('Run complete!', g.done.length + ' of 8 cleared');
-    else if (S.stuck(g)) toast('bruh', 'No moves left. Try Undo, or start a new game.', true);
+    else if (S.stuck(g)) { toast('bruh', 'No moves left.', true); setTimeout(showStuck, 1600); }
     if (!auto) setTimeout(checkFinish, 60);
   }
 
@@ -311,12 +311,115 @@
     persist();
   }
 
+  // ---------- end of game: verse, note, confetti ----------
+  const ORDER = 'familySpider.endOrder.v1';
+  function shuffled(n) {
+    const a = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  // Goes through every verse and note in a shuffled order before any repeats.
+  function nextEnd() {
+    const verses = window.END_VERSES || [], notes = window.END_NOTES || [];
+    let st = null;
+    try { st = JSON.parse(localStorage.getItem(ORDER)); } catch (e) {}
+    if (!st || !Array.isArray(st.v) || st.v.length !== verses.length || st.vi >= verses.length) st = { ...(st || {}), v: shuffled(verses.length), vi: 0 };
+    if (!Array.isArray(st.n) || st.n.length !== notes.length || st.ni >= notes.length) { st.n = shuffled(notes.length); st.ni = 0; }
+    const verse = verses[st.v[st.vi++]], note = notes[st.n[st.ni++]];
+    try { localStorage.setItem(ORDER, JSON.stringify(st)); } catch (e) {}
+    return { verse, note };
+  }
+  function fillEnd(prefix) {
+    const { verse, note } = nextEnd();
+    $(prefix + 'Verse').textContent = verse ? '\u201c' + verse[1] + '\u201d' : '';
+    $(prefix + 'Ref').textContent = verse ? verse[0] + ' (' + verse[2] + ')' : '';
+    $(prefix + 'Note').textContent = note || '';
+  }
+
   function showWin() {
     const s = recordWin();
     $('winText').textContent = 'All 8 runs cleared in ' + g.moves + ' moves and ' + fmtTime(g.time) +
       ', with a score of ' + g.score + '. That makes ' + s.won + (s.won === 1 ? ' win' : ' wins') +
-      ' on ' + (g.suits === 1 ? 'one suit' : 'two suits') + ' on this device.';
-    winDlg.showModal();
+      ' on ' + (g.suits === 1 ? 'one suit' : 'two suits') + '.';
+    fillEnd('win');
+    if (!winDlg.open) winDlg.showModal();
+  }
+
+  function showStuck() {
+    if (!S.stuck(g) || stuckDlg.open || winDlg.open) return;
+    fillEnd('stuck');
+    stuckDlg.showModal();
+  }
+
+  // A short rising fanfare, made in the browser.
+  function fanfare() {
+    try {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+      const times = [0, 0.12, 0.24, 0.36, 0.56, 0.68];
+      notes.forEach((f, i) => {
+        const o = ac.createOscillator(), v = ac.createGain();
+        o.type = 'triangle'; o.frequency.value = f;
+        const t = ac.currentTime + times[i];
+        v.gain.setValueAtTime(0, t);
+        v.gain.linearRampToValueAtTime(0.18, t + 0.02);
+        v.gain.exponentialRampToValueAtTime(0.001, t + (i === notes.length - 1 ? 0.9 : 0.3));
+        o.connect(v).connect(ac.destination);
+        o.start(t); o.stop(t + 1);
+      });
+      setTimeout(() => ac.close(), 2500);
+    } catch (e) {}
+  }
+
+  function confetti(canvas, ms) {
+    const ctx = canvas.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.scale(dpr, dpr);
+    const colors = ['#ffd23f', '#ff5d73', '#3fa7ff', '#7bdc6b', '#ff9f43', '#c77dff', '#ffffff'];
+    const parts = [];
+    const burst = (x, y, n, spread, up) => {
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * spread + (x < W / 3 ? 0.5 : x > W * 2 / 3 ? -0.5 : 0);
+        const sp = (up ? 9 : 3) + Math.random() * (up ? 9 : 4);
+        parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, w: 6 + Math.random() * 6, h: 8 + Math.random() * 10,
+          r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, c: colors[i % colors.length], round: Math.random() < 0.25, sway: Math.random() * 6 });
+      }
+    };
+    const waves = [[0, () => { burst(0, H, 90, 1.2, true); burst(W, H, 90, 1.2, true); }],
+      [500, () => burst(W / 2, H * 0.55, 120, 2.6, true)],
+      [1100, () => { for (let i = 0; i < 10; i++) burst(Math.random() * W, -20, 10, 1, false); }],
+      [1800, () => { burst(0, H, 60, 1.2, true); burst(W, H, 60, 1.2, true); }]];
+    const t0 = performance.now();
+    let w = 0;
+    function frame(now) {
+      const t = now - t0;
+      while (w < waves.length && t >= waves[w][0]) waves[w++][1]();
+      ctx.clearRect(0, 0, W, H);
+      for (const p of parts) {
+        p.vy += 0.28; p.vx *= 0.985; p.vy *= 0.985;
+        p.x += p.vx + Math.sin((t / 300) + p.sway) * 0.8; p.y += p.vy; p.r += p.vr;
+        if (p.y > H + 30) continue;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+        if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.w / 2, 0, 6.283); ctx.fill(); }
+        else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 1.3)) + 2);
+        ctx.restore();
+      }
+      if (t < ms) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, W, H);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function celebrate() {
+    const party = $('party');
+    const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    party.classList.remove('on'); void party.offsetWidth; party.classList.add('on');
+    fanfare();
+    if (!still) confetti($('confetti'), 5200);
+    setTimeout(showWin, still ? 1500 : 3000);
+    setTimeout(() => party.classList.remove('on'), still ? 1600 : 5300);
   }
 
   // ---------- pointer input ----------
@@ -369,6 +472,16 @@
   hintBtn.addEventListener('click', doHint);
   $('newBtn').addEventListener('click', () => newDlg.showModal());
 
+  stuckDlg.addEventListener('click', (e) => {
+    const b = e.target.closest('button[value]');
+    if (e.target === stuckDlg) { e.preventDefault(); stuckDlg.close(); return; }
+    if (!b) return;
+    e.preventDefault();
+    stuckDlg.close();
+    if (b.value === 'undo') doUndo();
+    else if (b.value === 'new') newDlg.showModal();
+  });
+
   for (const dlg of [newDlg, winDlg]) {
     dlg.addEventListener('click', (e) => {
       const b = e.target.closest('button[value]');
@@ -381,7 +494,7 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (newDlg.open || winDlg.open) return;
+    if (newDlg.open || winDlg.open || stuckDlg.open) return;
     const k = e.key.toLowerCase();
     if ((k === 'z' && (e.ctrlKey || e.metaKey)) || (k === 'u' && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); doUndo(); }
     else if (k === 'd' && !e.ctrlKey && !e.metaKey) doDeal();
@@ -390,7 +503,7 @@
   });
 
   setInterval(() => {
-    if (!g || g.won || !g.moves || document.hidden || newDlg.open || winDlg.open) return;
+    if (!g || g.won || !g.moves || document.hidden || newDlg.open || winDlg.open || stuckDlg.open) return;
     g.time++;
     $('time').textContent = fmtTime(g.time);
     if (g.time % 5 === 0) persist();

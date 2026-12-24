@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Family Spider Solitaire</title>
-<meta name="claude:search" content="A free Spider Solitaire card game in the browser with one-suit and two-suit modes. Drag or tap cards to build King-to-Ace runs, deal from the stock, ask for a hint with a proverb, undo any move, and clear eight runs to win. Spades show painted anime-style Bible characters such as Moses, Elijah, Esther and King David. Cards sit on a solid deep green table.">
+<meta name="claude:search" content="A free Spider Solitaire card game in the browser with one-suit and two-suit modes. Drag or tap cards to build King-to-Ace runs, deal from the stock, ask for a hint with a proverb, undo any move, and clear eight runs to win, with confetti and an encouraging Bible verse at the end of every game. Spades show painted anime-style Bible characters such as Moses, Elijah, Esther and King David. Cards sit on a solid deep green table.">
 <meta name="theme-color" content="#1d4a37">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
@@ -125,12 +125,30 @@
   </form>
 </dialog>
 
-<dialog id="winDlg">
+<div id="party" class="party" aria-hidden="true">
+  <canvas id="confetti"></canvas>
+  <div class="cheer"><b>You did it!</b><span>All 8 runs cleared</span></div>
+</div>
+
+<dialog id="winDlg" class="end">
   <form method="dialog">
     <h2>You did it!</h2>
-    <p id="winText"></p>
+    <p id="winText" class="stats-line"></p>
+    <blockquote><p id="winVerse"></p><cite id="winRef"></cite></blockquote>
+    <p id="winNote" class="note"></p>
     <button class="choice" value="1"><b>One suit</b><span>Play again, easy</span></button>
     <button class="choice" value="2"><b>Two suits</b><span>Play again, medium</span></button>
+  </form>
+</dialog>
+
+<dialog id="stuckDlg" class="end">
+  <form method="dialog">
+    <h2>No moves left</h2>
+    <p class="stats-line">This one got tricky. You can undo a few moves or start fresh.</p>
+    <blockquote><p id="stuckVerse"></p><cite id="stuckRef"></cite></blockquote>
+    <p id="stuckNote" class="note"></p>
+    <button class="choice" value="undo"><b>Undo</b><span>Go back and try another way</span></button>
+    <button class="choice" value="new"><b>New game</b><span>Pick one or two suits</span></button>
   </form>
 </dialog>
 
